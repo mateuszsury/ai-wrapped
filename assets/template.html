@@ -178,22 +178,19 @@ const DEMO = {"year":2026,"name":"Alex","coverage":{"firstDay":"2026-01-06","las
 (function fillDemoHeat(){ const d=new Date(2026,0,6); for(let i=0;i<328;i++){ const r=Math.sin(i*1.7)*0.5+0.5; if(r>0.3){ const k=d.toISOString().slice(0,10); DEMO.heat[k]=Math.round(r*60);} d.setDate(d.getDate()+1);} })();
 
 Object.assign(DEMO, {
-  ais: [{key:'codex',name:'Codex',maker:'OpenAI',color:'#C8F43A',fg:'#161412',hours:402,sessions:520,jobs:90,prompts:5100,share:.52,firstDay:'2026-02-02'},
-        {key:'claude',name:'Claude Code',maker:'Anthropic',color:'#E2653A',fg:'#161412',hours:301,sessions:410,jobs:60,prompts:4100,share:.39,firstDay:'2026-01-06'},
-        {key:'antigravity',name:'Antigravity',maker:'Google',color:'#55C6F5',fg:'#161412',hours:44,sessions:40,jobs:0,prompts:200,share:.06,firstDay:'2026-09-01'},
-        {key:'kimi',name:'Kimi',maker:'Moonshot AI',color:'#6C4BFF',fg:'#FFF8EE',hours:21,sessions:12,jobs:0,prompts:31,share:.03,firstDay:'2026-10-11'},
-        {key:'grok',name:'Grok Bot',maker:'xAI',color:'#A9B4C8',fg:'#161412',hours:14,sessions:60,jobs:0,prompts:240,share:.02,firstDay:'2026-10-08',recentOnly:true}],
-  cloudOnly: [{key:'chatgpt',name:'ChatGPT'},{key:'perplexity',name:'Perplexity'}],
-  months: [0,1,2,3,4,5,6,7,8,9,10].map(m => ({ m, by: { claude: 20 + m * 3, codex: m > 0 ? 10 + m * 6 : 0, antigravity: m > 7 ? 8 : 0, kimi: m > 8 ? 5 : 0, grok: m > 8 ? 4 : 0 }, top: m < 4 ? 'claude' : 'codex', total: 30 + m * 9 })),
+  ais: [{key:'codex',name:'Codex',maker:'OpenAI',color:'#C8F43A',fg:'#161412',hours:402,sessions:520,jobs:90,prompts:5100,share:.57,firstDay:'2026-02-02',tokens:9200000000,usd:22780},
+        {key:'claude',name:'Claude Code',maker:'Anthropic',color:'#E2653A',fg:'#161412',hours:301,sessions:410,jobs:60,prompts:4100,share:.43,firstDay:'2026-01-06',tokens:12200000000,usd:18420}],
+  cloudOnly: [],
+  months: [0,1,2,3,4,5,6,7,8,9,10].map(m => ({ m, by: { claude: 20 + m * 3, codex: m > 0 ? 10 + m * 6 : 0 }, top: m < 4 ? 'claude' : 'codex', total: 30 + m * 9 })),
   hourTop: Array.from({ length: 24 }, (_, h) => h < 8 ? 'claude' : 'codex'),
-  multi: { days2: 96, days3: 14, max: { date: '2026-10-14', ais: ['codex', 'claude', 'antigravity', 'kimi', 'grok'] } },
-  apps: [{name:'Codex app',hours:380,sessions:480,ais:['codex']},{name:'Claude desktop app',hours:260,sessions:300,ais:['claude']},{name:'T3 Code',hours:90,sessions:150,ais:['claude','codex']},{name:'Antigravity',hours:44,sessions:40,ais:['antigravity']}],
-  machines: [{label:'This Mac',hours:610,sessions:880},{label:'Mac Studio',hours:120,sessions:230}],
+  multi: { days2: 96, days3: 0, max: { date: '2026-10-14', ais: ['codex', 'claude'] } },
+  apps: [{name:'Codex app',hours:380,sessions:480,ais:['codex']},{name:'Claude desktop app',hours:260,sessions:300,ais:['claude']},{name:'Codex CLI',hours:40,sessions:60,ais:['codex']}],
+  machines: [],
   handoffs: { claudeCalledCodex: 140, toCodex: 90, toClaude: 60, toMuse: 0, codexCalledClaude: 4 },
 });
-DEMO.models = [{name:'Opus 5.5',ai:'claude',share:.38},{name:'GPT-6.1 Sol',ai:'codex',share:.24},{name:'GPT-6 Astra',ai:'codex',share:.14},{name:'Gemini 4 Neon',ai:'antigravity',share:.05},{name:'Kimi K3.1 Pro',ai:'kimi',share:.03}];
-DEMO.projects = DEMO.projects.map((p, i) => ({ ...p, ais: i ? ['codex'] : ['claude', 'codex', 'kimi'] }));
-DEMO.totals.aiCount = 5;
+DEMO.models = [{name:'Opus 5.5',ai:'claude',share:.38},{name:'GPT-6.1 Sol',ai:'codex',share:.24},{name:'GPT-6 Astra',ai:'codex',share:.14},{name:'Sonnet 5.5',ai:'claude',share:.12}];
+DEMO.projects = DEMO.projects.map((p, i) => ({ ...p, ais: i ? ['codex'] : ['claude', 'codex'] }));
+DEMO.totals.aiCount = 2;
 DEMO.value = { usd: 41200, claudeUsd: 18420, codexUsd: 22780, perActiveDay: 192.5, topPct: 2 };
 
 // Logos from LobeHub Icons (MIT), copied from assets/logos.json. Trademarks of their owners: see assets/logos/NOTICE.md.
@@ -204,7 +201,9 @@ const params = new URLSearchParams(location.search);
 const TABS = D && Array.isArray(D.tabs) ? D.tabs : null;
 const TAB = TABS ? (TABS.find(t => t.key === params.get('tab')) || TABS[0]) : null;
 if (TABS) D = TAB.data;
-if (!D || params.has('demo')) D = DEMO;
+if (params.has('demo')) D = DEMO;
+// No data and no ?demo=1: say so instead of showing made-up numbers.
+if (!D) { document.addEventListener('DOMContentLoaded', () => { document.body.innerHTML = '<div style="font:600 18px/1.5 system-ui;padding:40px;max-width:520px;margin:auto;color:#161412">This page has no data yet. Run <code>node scripts/wrapped.mjs</code> (or <code>/ai-wrapped</code>) to build yours, or add <code>?demo=1</code> to see a sample.</div>'; }); throw new Error('AI Wrapped: no data'); }
 const MUTED_START = params.has('mute');
 const STILL = params.has('still'); // ?still=1 skips animations (for screenshots)
 if (STILL) document.documentElement.classList.add('still');
@@ -673,7 +672,7 @@ if (APPS_L.length > 1) {
     </div>` });
 }
 
-// 16. More than one Mac
+// 16. More than one computer
 if ((D.machines || []).length > 1) {
   const M = D.machines; const totS = M.reduce((a, m) => a + m.sessions, 0) || 1;
   const cols = ['#C8F43A', '#FF7AB8', '#55C6F5', '#FFC53D'];
@@ -681,7 +680,7 @@ if ((D.machines || []).length > 1) {
     ${shapes([{k:'half',x:64,y:-8,w:44,c:'#6C4BFF',o:.7}])}
     <div class="content">
       <div class="kicker a" style="--d:.1s">Your machines</div>
-      <div class="h1 a mt1" style="--d:.2s">${M.length === 2 ? 'Two Macs' : M.length + ' computers'}, one year.</div>
+      <div class="h1 a mt1" style="--d:.2s">${M.length === 2 ? 'Two computers' : M.length + ' computers'}, one year.</div>
       <div class="a mt3" style="--d:.6s;display:flex;height:12cqw;border-radius:3cqw;overflow:hidden">${M.map((m, i) => `<div style="flex:${m.sessions};background:${cols[i % 4]}"></div>`).join('')}</div>
       <div class="tiles mt3">${M.map((m, i) => `<div class="tile pop" style="--d:${.9 + i*.15}s;background:${cols[i % 4]};color:#161412"><b data-count="${m.sessions}">0</b><span>sessions on ${esc(m.label)}</span><em>${fmt(m.hours)} hours of AI time there</em></div>`).join('')}</div>
       <div class="spacer"></div>
@@ -898,11 +897,11 @@ if (D.biggestDay) {
             </div>
             <div style="height:6cqw;border-radius:2cqw;background:rgba(255,255,255,.1);margin-top:1.4cqw;overflow:hidden"><span class="fill" data-w="${Math.max(3, a.tokens / maxTok * 100)}" style="display:block;height:100%;border-radius:2cqw;background:${a.color};width:0;transition:width 1.3s cubic-bezier(.2,.9,.2,1)"></span></div>
             <div style="display:flex;justify-content:space-between;font:500 2.7cqw/1.2 var(--mono);opacity:.85;margin-top:1.2cqw">
-              <span>${short(a.tokens)} tokens${a.estTokens ? ` (~${short(a.estTokens)} est. for ${fmt(a.deletedSessions)} deleted chats)` : ''}</span><span>${a.usd >= 1 ? `~$${fmt(a.usd)}` : 'not priced'}</span>
+              <span>${short(a.tokens)} tokens</span><span>${a.usd >= 1 ? `~$${fmt(a.usd)}` : 'not priced'}</span>
             </div>
           </div>`).join('')}</div>
         <div class="spacer"></div>
-        <div class="foot a" style="--d:${1.2 + rows.length * .2}s">Tokens include cached context that is re-read on every request, which is most of them. Costs are estimates at list API prices, not what a subscription cost you.${rows.some(a => a.estTokens) ? ' Chats Codex already deleted are counted from their prompts at a typical tokens-per-prompt rate.' : ''}</div>
+        <div class="foot a" style="--d:${1.2 + rows.length * .2}s">Tokens include cached context that is re-read on every request, which is most of them. Costs are estimates at list API prices, not what a subscription cost you.${rows.filter(a => a.deletedEst).map(a => ` Not counted: ${fmt(a.deletedEst.sessions)} ${esc(a.name)} chats already deleted from its database (${fmt(a.deletedEst.prompts)} prompts), roughly ${short(a.deletedEst.tokens)} more tokens and ~$${fmt(a.deletedEst.usd)}.`).join('')}</div>
       </div>` });
   }
 }

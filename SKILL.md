@@ -39,7 +39,7 @@ Jobs that scripts or another AI started (`claude -p`, `codex exec`, MCP threads)
 
 Cover, intro, lineup (each AI with hours, prompts, tokens and cost), first prompt, days active, hours quiz, hours, prompts and words, top AI, month by month, crossovers, top model, projects, apps, AIs hiring AIs, skills, toolbox, genres, languages, AI clock, biggest day, receipts, **the token count** (total tokens, per-AI bars, per-AI cost), the bill (API-price value, split Claude/Codex), top percent (Claude only), personality, share card.
 
-Controls: tap right to go forward, left to go back, hold to pause. Arrow keys, space, `p`, `m`. `?mute=1` starts muted, `?demo=1` shows sample data.
+Controls: tap right to go forward, left to go back, hold to pause. Arrow keys, space, `p`, `m`. `?mute=1` starts muted, `?demo=1` shows sample data (a page without its own data says so instead of falling back to the sample).
 
 ## Privacy
 
@@ -49,8 +49,8 @@ Everything runs on this computer. The page shows the first prompt of the year, p
 
 - Hours are wall-clock minutes with any of the person's own sessions active, gaps over 10 minutes cut, parallel sessions counted once.
 - Claude cost: Anthropic list prices on exact token counts. Codex cost: OpenAI list prices (in `scripts/sources/codex.mjs`) on each thread's token total, split into fresh, cached and output tokens as measured in Codex's detailed logs.
-- Codex token ceiling: one Codex thread calls the model one request at a time, so no thread counts above 50,000 tokens per second it was alive (`MAX_TOK_PER_S`; the fastest real thread over 10 minutes ran at about 19,000). Some subagent rows in Codex's database report impossible totals (12.8B tokens in a thread alive 190 s); where rollout logs survive, database totals match the per-request deltas ccusage uses (about 18k tokens/s), so the ceiling only cuts impossible rows.
-- Deleted Codex chats: sessions that survive only in `~/.codex/history.jsonl` add prompts, days and hours, plus an estimate of tokens (prompts times the prompt-weighted median tokens per prompt of surviving chats). The run log and the token slide say how much is estimated.
+- Codex token ceiling: one Codex thread calls the model one request at a time, so no thread counts above 250,000 tokens per second it was alive (`MAX_TOK_PER_S`). Some subagent rows in Codex's database report impossible totals (12.8B tokens in a thread alive 190 s); where rollout logs survive, database totals match the per-request deltas ccusage uses (about 18k tokens/s), so the ceiling only cuts impossible rows.
+- Deleted Codex chats: sessions that survive only in `~/.codex/history.jsonl` are not added to the totals; the run log and the token slide note them apart with a rough token and cost estimate.
 - Tokens include cached context re-read on every request; costs are API-price estimates, not what a subscription cost.
 
 ## Files

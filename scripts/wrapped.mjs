@@ -174,7 +174,7 @@ function buildStory(G, B, HO, chat) {
   // Per-AI tokens and API-price estimate, for the lineup and the token slide.
   for (const a of ais) {
     a.usd = Math.round(a.key === 'claude' ? usd : (B[a.key]?.agg.apiUsd || 0));
-    a.unpricedTokens = B[a.key]?.agg.apiUnpricedTokens || 0; a.estTokens = B[a.key]?.agg.estTokens || 0; a.deletedSessions = B[a.key]?.agg.deletedSessions || 0;
+    a.unpricedTokens = B[a.key]?.agg.apiUnpricedTokens || 0; a.deletedEst = B[a.key]?.agg.deletedEst || null;
   }
   
   // ---------- days, streaks, time ----------
