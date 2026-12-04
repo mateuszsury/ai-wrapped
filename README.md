@@ -22,13 +22,13 @@ Needs Node 22.5 or newer (`node --version`).
 Claude Code:
 
 ```powershell
-git clone <this repo> "$env:USERPROFILE\.claude\skills\ai-wrapped"
+git clone https://github.com/mateuszsury/ai-wrapped "$env:USERPROFILE\.claude\skills\ai-wrapped"
 ```
 
 Codex:
 
 ```powershell
-git clone <this repo> "$env:USERPROFILE\.codex\skills\ai-wrapped"
+git clone https://github.com/mateuszsury/ai-wrapped "$env:USERPROFILE\.codex\skills\ai-wrapped"
 ```
 
 ## Run
