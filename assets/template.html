@@ -898,11 +898,11 @@ if (D.biggestDay) {
             </div>
             <div style="height:6cqw;border-radius:2cqw;background:rgba(255,255,255,.1);margin-top:1.4cqw;overflow:hidden"><span class="fill" data-w="${Math.max(3, a.tokens / maxTok * 100)}" style="display:block;height:100%;border-radius:2cqw;background:${a.color};width:0;transition:width 1.3s cubic-bezier(.2,.9,.2,1)"></span></div>
             <div style="display:flex;justify-content:space-between;font:500 2.7cqw/1.2 var(--mono);opacity:.85;margin-top:1.2cqw">
-              <span>${short(a.tokens)} tokens</span><span>${a.usd >= 1 ? `~$${fmt(a.usd)}` : 'not priced'}</span>
+              <span>${short(a.tokens)} tokens${a.estTokens ? ` (~${short(a.estTokens)} est. for ${fmt(a.deletedSessions)} deleted chats)` : ''}</span><span>${a.usd >= 1 ? `~$${fmt(a.usd)}` : 'not priced'}</span>
             </div>
           </div>`).join('')}</div>
         <div class="spacer"></div>
-        <div class="foot a" style="--d:${1.2 + rows.length * .2}s">Tokens include cached context that is re-read on every request, which is most of them. Costs are estimates at list API prices, not what a subscription cost you.</div>
+        <div class="foot a" style="--d:${1.2 + rows.length * .2}s">Tokens include cached context that is re-read on every request, which is most of them. Costs are estimates at list API prices, not what a subscription cost you.${rows.some(a => a.estTokens) ? ' Chats Codex already deleted are counted from their prompts at a typical tokens-per-prompt rate.' : ''}</div>
       </div>` });
   }
 }

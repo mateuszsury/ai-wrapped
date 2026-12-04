@@ -2,13 +2,14 @@
 // The same reader handles a second Codex home that runs another model (for example ~/.codex-kimi).
 import fs from 'node:fs';
 import path from 'node:path';
-import { GAP_CAP_MS, bucket, categorize, dayKey, inc, scorePrompt, scoreReply, langOf, projectName, looksAutomated } from '../common.mjs';
+import { GAP_CAP_MS, activeFrom, bucket, categorize, dayKey, inc, scorePrompt, scoreReply, langOf, projectName, looksAutomated } from '../common.mjs';
 import { openDb } from './sqlite.mjs';
 
 // OpenAI list prices, USD per 1M tokens: [input, cached input, output]. Standard tier, short context.
 // From developers.openai.com/api/docs/pricing, read 12/3/26. Models missing here are left unpriced.
-// Ceiling for one thread's token use, per second it was alive (see the thread loop below).
-const MAX_TOK_PER_S = 250_000;
+// Ceiling for one thread's token use, per second it was alive (see the thread loop below). The fastest
+// thread longer than 10 minutes in real rollout logs ran at about 19k tokens/s; this allows 2.5 times that.
+const MAX_TOK_PER_S = 50_000;
 
 const OPENAI = {
   'gpt-5.4': [2.5, 0.25, 15], 'gpt-5.4-mini': [0.75, 0.075, 4.5], 'gpt-5.5': [5, 0.5, 30],
@@ -97,8 +98,9 @@ export function scanCodex({ codexHome, year, ai = 'codex', skip = [], log, label
   // ---- threads: one per chat. Subagent threads (including automatic reviews) add tokens only.
   const threads = new Map();
   let subTokens = 0, subagents = 0, capped = 0, cappedTokens = 0;
-  const subByModel = {};
+  const subByModel = {}, childTok = {}, allIds = new Set();
   for (const t of state.all('select id, source, originator, model, cwd, tokens_used, updated_at - created_at as life, coalesce(created_at_ms, created_at * 1000) as created from threads')) {
+    allIds.add(t.id);
     if (SKIP.has(t.id)) continue;
     // A thread calls the model one request after another, so it can't use more than about MAX_TOK_PER_S
     // tokens per second it was alive. Some subagent rows (seen on real installs: 12.8B tokens in a thread
@@ -110,6 +112,8 @@ export function scanCodex({ codexHome, year, ai = 'codex', skip = [], log, label
       const tok = t.tokens_used || 0;
       subTokens += tok;
       if (t.model && tok) inc(subByModel, t.model, tok);
+      const parent = String(t.source).match(/"parent_thread_id":"([^"]+)"/)?.[1];
+      if (parent) inc(childTok, parent, tok);
       if (!/guardian/.test(t.source)) subagents++;
       threads.set(t.id, { sub: true });
       continue;
@@ -234,16 +238,80 @@ export function scanCodex({ codexHome, year, ai = 'codex', skip = [], log, label
       cat: categorize(t.text), weekday: new Date(start).getDay() });
   }
   A.tokensTotal += subTokens;
+
+  // ---- deleted chats
+  // Codex deletes old threads from its database, but ~/.codex/history.jsonl keeps every prompt typed in
+  // the CLI and the app. Sessions found there and not in the database add prompts, days and hours, and an
+  // estimate of their tokens: the prompt-weighted median tokens per prompt of the chats that survive
+  // (each with its subagents).
+  const est = deletedChats({ codexHome, allIds, SKIP, inYear, A, out, day, ai, threads, childTok });
   // API-price value: each model's tokens times OpenAI's list price, using the measured token split.
   const mix = tokenMix(codexHome);
   let usd = 0, unpriced = 0;
   const price = (model, tok) => { const p = OPENAI[model], r = mix[model] || mix._all; if (!p || !r) { unpriced += tok; return; } usd += tok * (r.fresh * p[0] + r.cached * p[1] + r.out * p[2]) / 1e6; };
   for (const [m, v] of Object.entries(A.models)) price(m, v.total || 0);
   for (const [m, tok] of Object.entries(subByModel)) price(m, tok);
+  // Deleted chats: priced at the average price per token of everything priced above.
+  const priced = A.tokensTotal - est.tokens - unpriced - (subTokens - Object.values(subByModel).reduce((a, b) => a + b, 0));
+  if (est.tokens && priced > 0) { A.estUsd = usd / priced * est.tokens; usd += A.estUsd; }
   unpriced += subTokens - Object.values(subByModel).reduce((a, b) => a + b, 0);
   A.apiUsd = usd; A.apiUnpricedTokens = unpriced;
   A.subagentsSpawned += subagents;
   const mine = A.sessions.filter(s => !s.delegated).length;
-  log(`  ${label}: ${mine.toLocaleString()} chats${handoffs ? `, ${handoffs.toLocaleString()} jobs started by scripts or other AIs` : ''}${capped ? `, ${capped.toLocaleString()} threads with impossible token counts capped (${Math.round(cappedTokens / 1e9).toLocaleString()}B tokens left out)` : ''}`);
+  log(`  ${label}: ${mine.toLocaleString()} chats${handoffs ? `, ${handoffs.toLocaleString()} jobs started by scripts or other AIs` : ''}${capped ? `, ${capped.toLocaleString()} threads with impossible token counts capped (${Math.round(cappedTokens / 1e9).toLocaleString()}B tokens left out)` : ''}${est.sessions ? `, ${est.sessions.toLocaleString()} deleted chats found in history.jsonl (${est.prompts.toLocaleString()} prompts, ~${(est.tokens / 1e9).toFixed(1)}B tokens estimated at ${(est.rate / 1e6).toFixed(1)}M per prompt)` : ''}`);
   return { buckets: { [ai]: out }, ids: { [ai]: ids }, handoffs: { [ai === 'codex' ? 'toCodex' : 'to_' + ai]: handoffs } };
+}
+
+// Sessions in history.jsonl that Codex has deleted from its database. Adds them to the bucket and returns
+// what was added. Their tokens are an estimate (prompts times tokens per prompt of surviving chats).
+function deletedChats({ codexHome, allIds, SKIP, inYear, A, out, day, ai, threads, childTok }) {
+  const none = { sessions: 0, prompts: 0, tokens: 0, rate: 0 };
+  const file = path.join(codexHome, 'history.jsonl');
+  if (!fs.existsSync(file)) return none;
+  const rows = [];
+  for (const t of threads.values()) if (!t.sub && !t.delegated && t.prompts > 0) rows.push({ r: ((t.tokens_used || 0) + (childTok[t.id] || 0)) / t.prompts, w: t.prompts });
+  rows.sort((a, b) => a.r - b.r);
+  const half = rows.reduce((a, x) => a + x.w, 0) / 2;
+  let acc = 0, rate = 5e6;
+  for (const x of rows) { acc += x.w; if (acc >= half) { rate = x.r; break; } }
+  const projects = [...new Set([...threads.values()].filter(t => !t.sub).map(t => projectName(t.cwd)).filter(p => p && p.length > 3))];
+  const S = new Map();
+  eachLine(file, buf => {
+    let o; try { o = JSON.parse(buf.toString('utf8')); } catch { return; }
+    if (!o.session_id || allIds.has(o.session_id) || SKIP.has(o.session_id)) return;
+    const ts = (o.ts || 0) * 1000;
+    if (!inYear(ts)) return;
+    const text = String(o.text || '').trim();
+    if (!text || looksAutomated(text)) return;
+    let s = S.get(o.session_id); if (!s) S.set(o.session_id, s = { items: [] });
+    s.items.push({ ts, text });
+  });
+  let prompts = 0, tokens = 0;
+  for (const [id, s] of S) {
+    s.items.sort((a, b) => a.ts - b.ts);
+    const days = new Set(), hits = {}; let text = '', n = 0;
+    for (const { ts, text: t } of s.items) {
+      const d = new Date(ts), dk = dayKey(d);
+      A.prompts++; day(dk).prompts++; days.add(dk); A.hours[d.getHours()]++; A.weekdays[d.getDay()]++;
+      inc(A.entrypoints, ai + ':Codex app');
+      const words = scorePrompt(A, t);
+      if ((!A.firstPrompt || ts < A.firstPrompt.ts) && words >= 3) A.firstPrompt = { ts, text: t.replace(/s+/g, ' ').slice(0, 160), project: null, ai };
+      if (!A.longestPrompt || words > A.longestPrompt.words) A.longestPrompt = { ts, words };
+      if (n < 3) { text += ' ' + t.slice(0, 1500); n++; }
+      const low = t.toLowerCase();
+      for (const p of projects) if (low.includes(p.toLowerCase())) inc(hits, p);
+    }
+    const times = s.items.map(x => x.ts);
+    const activeMs = activeFrom(times, out.wall, day);
+    for (const k of days) day(k).sessions++;
+    const tok = Math.round(s.items.length * rate);
+    A.tokensTotal += tok; day(dayKey(new Date(times[0]))).tokens += tok;
+    const project = Object.entries(hits).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Deleted chats';
+    A.sessions.push({ id, ai, app: 'Codex app', delegated: false, deleted: true, project, start: times[0], end: times.at(-1),
+      activeMin: Math.round(activeMs / 60000), prompts: s.items.length, msgs: s.items.length, tokens: tok, model: null,
+      cat: categorize(text), weekday: new Date(times[0]).getDay() });
+    prompts += s.items.length; tokens += tok;
+  }
+  A.estTokens = tokens; A.deletedSessions = S.size;
+  return { sessions: S.size, prompts, tokens, rate };
 }
