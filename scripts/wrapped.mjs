@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Claude & Codex Wrapped: your year with Claude and with ChatGPT/Codex, told like Spotify Wrapped.
-// One page, two separate stories: a "Claude" tab (Claude Code, plus a claude.ai export) and a
-// "ChatGPT / Codex" tab (Codex CLI and app, plus a ChatGPT export). Reads only history already on
+// AI Wrapped: your year with Claude and ChatGPT/Codex in one story, told like Spotify Wrapped,
+// with a per-AI breakdown of hours, tokens and API-price estimates. Reads Claude Code and Codex
+// (plus claude.ai and ChatGPT exports when given). Reads only history already on
 // this computer; nothing is uploaded. Based on AI Wrapped (M1w234) and Claude Wrapped by Nate Herk (MIT).
 //
 //   node wrapped.mjs [--year 2026] [--name Alex] [--chat <claude.ai export>] [--chatgpt <ChatGPT export>]
-//                    [--only claude|openai] [--out <dir>] [--no-open]
+//                    [--out <dir>] [--no-open]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,15 +28,12 @@ const arg = (name, def) => { const i = argv.indexOf('--' + name); return i === -
 const YEAR = Number(arg('year', new Date().getFullYear()));
 const OPEN = !argv.includes('--no-open');
 const strArg = n => (v => (v && v !== true ? String(v) : null))(arg(n, null));
-const CHAT = strArg('chat'), CHATGPT = strArg('chatgpt'), ONLY = strArg('only');
+const CHAT = strArg('chat'), CHATGPT = strArg('chatgpt');
 const OUT_DIR = path.resolve(tilde(strArg('out') || '~/ai-wrapped-output'));
 const log = (...a) => process.stderr.write(a.join(' ') + '\n');
 
-// The two stories. Each one only ever sees its own history.
-const GROUPS = [
-  { key: 'claude', brand: 'Claude Wrapped', short: 'Claude', tab: 'Claude', ais: ['claude'] },
-  { key: 'openai', brand: 'Codex Wrapped', short: 'Codex', tab: 'ChatGPT / Codex', ais: ['codex', 'chatgpt'] },
-].filter(g => !ONLY || g.key === ONLY);
+// One story across every AI it reads; the lineup, token and cost slides break it down per AI.
+const GROUPS = [{ key: 'ai', brand: 'AI Wrapped', short: 'AI', ais: ['claude', 'codex', 'chatgpt'] }];
 
 // ---------- collect ----------
 function addResult(into, r) {
@@ -50,7 +47,7 @@ function addResult(into, r) {
   return into;
 }
 
-log(`Claude & Codex Wrapped ${YEAR}: reading your history on this computer`);
+log(`AI Wrapped ${YEAR}: reading your history on this computer`);
 const t0 = Date.now();
 const all = { buckets: {}, handoffs: {} };
 const want = k => GROUPS.some(g => g.ais.includes(k));
@@ -174,6 +171,11 @@ function buildStory(G, B, HO, chat) {
   // Codex (and any other OpenAI model run through Codex) is priced inside its reader at OpenAI list prices.
   const codexUsd = Object.values(B).reduce((a, b) => a + (b.agg.apiUsd || 0), 0);
   const unpricedTokens = Object.values(B).reduce((a, b) => a + (b.agg.apiUnpricedTokens || 0), 0);
+  // Per-AI tokens and API-price estimate, for the lineup and the token slide.
+  for (const a of ais) {
+    a.usd = Math.round(a.key === 'claude' ? usd : (B[a.key]?.agg.apiUsd || 0));
+    a.unpricedTokens = B[a.key]?.agg.apiUnpricedTokens || 0;
+  }
   
   // ---------- days, streaks, time ----------
   const activeDayKeys = activeDays(A);
@@ -310,8 +312,7 @@ function buildStory(G, B, HO, chat) {
   const peakHour = A.hours.indexOf(Math.max(...A.hours));
   const clockLabel = peakHour >= 21 || peakHour < 4 ? 'Night Owl' : peakHour < 10 ? 'Early Bird' : peakHour < 13 ? 'Morning Builder' : peakHour < 18 ? 'Afternoon Grinder' : 'Evening Shipper';
   const handoffs = {
-    // Each tab shows only its own side: jobs others handed to this AI, and jobs this AI handed out.
-    toCodex: G.key === 'openai' ? HO.toCodex || 0 : 0, toClaude: G.key === 'claude' ? HO.toClaude || 0 : 0, toMuse: 0,
+    toCodex: HO.toCodex || 0, toClaude: HO.toClaude || 0, toMuse: 0,
     claudeCalledCodex: A.entrypoints?.['handoff:codex'] || 0, codexCalledClaude: A.entrypoints?.['handoff:claude'] || 0,
   };
   handoffs.total = handoffs.toCodex + handoffs.toClaude + handoffs.toMuse;
@@ -362,22 +363,17 @@ function buildStory(G, B, HO, chat) {
   return { data, persona, ais };
 }
 
-// ---------- build each story ----------
-const tabs = [];
-for (const G of GROUPS) {
-  const B = Object.fromEntries(Object.entries(all.buckets).filter(([k]) => G.ais.includes(k)));
-  const r = buildStory(G, B, all.handoffs, G.key === 'claude' ? chat : null);
-  if (!r) { log(`  ${G.tab}: no ${YEAR} history, tab skipped`); continue; }
-  tabs.push({ key: G.key, label: G.tab, ...r });
-}
-if (!tabs.length) {
+// ---------- build the story ----------
+const G = GROUPS[0];
+const story = buildStory(G, Object.fromEntries(Object.entries(all.buckets).filter(([k]) => G.ais.includes(k))), all.handoffs, chat);
+if (!story) {
   log(`\nNo Claude or Codex history from ${YEAR} was found on this computer, so there's nothing to wrap yet.`);
   process.exit(2);
 }
 
-// ---------- render: one HTML file, one tab per story ----------
+// ---------- render: one self-contained HTML file ----------
 fs.mkdirSync(OUT_DIR, { recursive: true });
-const payload = { year: YEAR, tabs: tabs.map(t => ({ key: t.key, label: t.label, data: t.data })) };
+const payload = story.data;
 const jsonPath = path.join(OUT_DIR, `ai-wrapped-${YEAR}.json`);
 fs.writeFileSync(jsonPath, JSON.stringify(payload, null, 2));
 const tpl = fs.readFileSync(path.join(SKILL, 'assets', 'template.html'), 'utf8');
@@ -386,9 +382,10 @@ const htmlPath = path.join(OUT_DIR, `ai-wrapped-${YEAR}.html`);
 fs.writeFileSync(htmlPath, html);
 
 log('');
-for (const t of tabs) {
-  const s = t.data.totals;
-  log(`${t.label}: ${s.prompts.toLocaleString()} prompts, ${s.activeHours.toLocaleString()} hours, ${s.activeDays} active days, personality ${t.persona.name}.`);
+{
+  const d = story.data, s = d.totals;
+  log(`Done. ${s.prompts.toLocaleString()} prompts, ${s.activeHours.toLocaleString()} hours, ${s.activeDays} active days, personality ${story.persona.name}.`);
+  for (const a of d.ais) log(`  ${a.name}: ${a.hours}h, ${(a.tokens / 1e9).toFixed(1)}B tokens, ~$${a.usd.toLocaleString()}`);
 }
 console.log(htmlPath);
 

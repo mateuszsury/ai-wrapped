@@ -456,6 +456,7 @@ if (LINEUP.length) {
           <div class="spacer"></div>
           ${a.recentOnly ? '<div style="font:700 2.3cqw/1.2 var(--mono);text-transform:uppercase;letter-spacing:.06em;opacity:.7;margin-bottom:.8cqw">Recent chats only</div>' : ''}
           <div style="font:700 3cqw/1.2 var(--mono)">${a.hours >= 1 ? `${hrs(a.hours)} hours` : a.sessions ? plural(a.sessions, 'session') : plural(a.jobs, 'job')}${a.hours >= 1 && a.prompts ? ` &#183; ${short(a.prompts)} prompts` : !a.prompts && a.jobs ? ' handed off by other AIs' : ''}</div>
+          ${a.tokens ? `<div style="font:700 2.6cqw/1.2 var(--mono);opacity:.8;margin-top:.6cqw">${short(a.tokens)} tokens${a.usd >= 1 ? ` &#183; ~$${short(a.usd)}` : ''}</div>` : ''}
         </div>`).join('')}</div>
       <div class="spacer"></div>
       ${ghosts.length ? `<div class="small a" style="--d:${.7 + LINEUP.length * .16}s;opacity:.85">Also in your rotation: ${esc(andList(ghosts.map(g => g.name)))}. Their history lives in their own cloud, so they're not counted here.</div>` : ''}
@@ -875,6 +876,37 @@ if (D.biggestDay) {
 }
 
 // 26. Value at API prices (Claude at Anthropic's prices, Codex at OpenAI's)
+// The token count: every AI's tokens and API-price estimate side by side.
+{
+  const rows = (D.ais || []).filter(a => a.tokens > 0).sort((a, b) => b.tokens - a.tokens);
+  const totTok = rows.reduce((x, a) => x + a.tokens, 0);
+  if (totTok > 0) {
+    const maxTok = rows[0].tokens || 1;
+    const totUsd = D.value?.usd ?? rows.reduce((x, a) => x + (a.usd || 0), 0);
+    add({ id: 'tokens', theme: 'night', dur: 9500, energy: 3, html: () => `
+      ${shapes([{k:'grid',x:66,y:4,w:30,c:'#FF7AB8',o:.5},{k:'ring',x:-20,y:70,w:44,c:'#6C4BFF',o:.7,t:18}])}
+      <div class="content">
+        <div class="kicker a" style="--d:.1s">The token count</div>
+        <div class="h2 a mt1" style="--d:.2s">This year your AIs read and wrote</div>
+        <div class="big a" style="--d:.45s;color:#C8F43A;font-size:${bigSize(short(totTok), 26)}cqw;margin-top:2cqw">${short(totTok)}</div>
+        <div class="h3 a" style="--d:.6s">tokens${totUsd >= 1 ? `, worth about $${fmt(totUsd)} at API prices` : ''}.</div>
+        <div class="mt3" style="display:grid;gap:3cqw">${rows.map((a, i) => `
+          <div class="a" style="--d:${.9 + i * .2}s">
+            <div style="display:flex;justify-content:space-between;align-items:center;font:700 3cqw/1 var(--mono);text-transform:uppercase;letter-spacing:.04em">
+              <span style="display:flex;align-items:center;gap:1.6cqw">${LOGO(a.key, 4.2, a.color)}${esc(a.name)}</span>
+              <span>${pct(a.tokens / totTok)}</span>
+            </div>
+            <div style="height:6cqw;border-radius:2cqw;background:rgba(255,255,255,.1);margin-top:1.4cqw;overflow:hidden"><span class="fill" data-w="${Math.max(3, a.tokens / maxTok * 100)}" style="display:block;height:100%;border-radius:2cqw;background:${a.color};width:0;transition:width 1.3s cubic-bezier(.2,.9,.2,1)"></span></div>
+            <div style="display:flex;justify-content:space-between;font:500 2.7cqw/1.2 var(--mono);opacity:.85;margin-top:1.2cqw">
+              <span>${short(a.tokens)} tokens</span><span>${a.usd >= 1 ? `~$${fmt(a.usd)}` : 'not priced'}</span>
+            </div>
+          </div>`).join('')}</div>
+        <div class="spacer"></div>
+        <div class="foot a" style="--d:${1.2 + rows.length * .2}s">Tokens include cached context that is re-read on every request, which is most of them. Costs are estimates at list API prices, not what a subscription cost you.</div>
+      </div>` });
+  }
+}
+
 // Skipped for tiny years: a $2 bill isn't a reveal.
 if ((D.value?.usd || 0) >= 10) {
   const v = D.value, both = (v.codexUsd || 0) > 0 && (v.claudeUsd || 0) > 0;
@@ -885,7 +917,7 @@ if ((D.value?.usd || 0) >= 10) {
     <div class="content">
       <div class="kicker a" style="--d:.1s">The bill you didn't pay</div>
       <div class="h2 a mt1" style="--d:.2s">At API prices, your year with ${who} was worth</div>
-      <div class="big a" style="--d:.5s;color:#FFC53D;font-size:${v.usd >= 100000 ? 19 : 23}cqw;margin-top:3cqw">$<span data-count="${v.usd}">0</span></div>
+      <div class="big a" style="--d:.5s;color:#FFC53D;font-size:${v.usd >= 100000 ? 17 : v.usd >= 10000 ? 19.5 : 23}cqw;margin-top:3cqw">$<span data-count="${v.usd}">0</span></div>
       ${both ? `<div class="tiles mt2">
         <div class="tile pop" style="--d:1s;background:${aiColor('claude')};color:${aiFg('claude')};min-height:0"><b style="font-size:8cqw">$${short(v.claudeUsd)}</b><span>Claude</span></div>
         <div class="tile pop" style="--d:1.15s;background:${aiColor('codex')};color:${aiFg('codex')};min-height:0"><b style="font-size:8cqw">$${short(v.codexUsd)}</b><span>Codex</span></div>
