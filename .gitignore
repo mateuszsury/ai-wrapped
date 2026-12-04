@@ -1,0 +1,10 @@
+*.log
+*.log
+.DS_Store
+.vercel/
+ai-wrapped-*.html
+ai-wrapped-*.json
+ai-wrapped-output/
+node_modules/
+node_modules/
+out/
